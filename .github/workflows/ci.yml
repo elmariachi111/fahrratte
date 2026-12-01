@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fr
+          POSTGRES_PASSWORD: fr
+          POSTGRES_DB: fahrratte
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U fr"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://fr:fr@localhost:5432/fahrratte
+      BETTER_AUTH_SECRET: ci-only-not-a-secret-ci-only-not-a-secret
+      BETTER_AUTH_URL: http://localhost:3000
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: No PHP anywhere
+        run: |
+          if find . -path ./node_modules -prune -o -name '*.php' -print | grep -q .; then
+            echo "PHP files found"; exit 1
+          fi
+      - run: npm run typecheck
+      - run: npm test
+      - name: Migrations apply to a fresh Postgres
+        run: npm run db:migrate
+      - name: Migrations match the schema
+        run: |
+          npx drizzle-kit generate --name ci-check
+          if [ -n "$(git status --porcelain drizzle)" ]; then
+            echo "Schema changed without a migration. Run npm run db:generate."; git status --porcelain drizzle; exit 1
+          fi
+      - run: npm run build
