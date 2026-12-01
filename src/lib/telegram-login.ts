@@ -124,24 +124,52 @@ export function telegramLogin(opts: { botToken: () => string | undefined; newUse
   } satisfies BetterAuthPlugin;
 }
 
-let cachedBot: { token: string; username: string | null } | undefined;
+/**
+ * Turns whatever someone pasted as the bot's username ("@fahrratte_bot",
+ * "https://t.me/fahrratte_bot", " fahrratte_bot ") into the bare username the
+ * login widget expects. Returns null when it can't be a bot username: Telegram
+ * bot usernames are 5 to 32 letters, digits or underscores and end in "bot".
+ */
+export function normalizeBotUsername(raw: string | undefined | null): string | null {
+  if (!raw) return null;
+  const name = raw
+    .trim()
+    .replace(/^(https?:\/\/)?(www\.)?(t\.me|telegram\.me)\//i, "")
+    .replace(/^@/, "")
+    .replace(/[/?#].*$/, "");
+  return /^[A-Za-z0-9_]{5,32}$/.test(name) && /bot$/i.test(name) ? name : null;
+}
+
+let cachedBot: { token: string; username: string } | undefined;
 
 /**
- * The bot's username, needed by the login widget. Taken from
- * TELEGRAM_BOT_USERNAME, or asked from Telegram once with the bot token.
+ * The bot's username, needed by the login widget. Asked from Telegram with
+ * TELEGRAM_BOT_TOKEN (the token decides which bot checks the signatures, so
+ * its own username is the only one that can work). TELEGRAM_BOT_USERNAME is
+ * a fallback for when Telegram can't be reached, and is cleaned up first.
  */
 export async function telegramBotUsername(): Promise<string | null> {
-  if (process.env.TELEGRAM_BOT_USERNAME) return process.env.TELEGRAM_BOT_USERNAME;
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  if (!token) return null;
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const configured = normalizeBotUsername(process.env.TELEGRAM_BOT_USERNAME);
+  if (process.env.TELEGRAM_BOT_USERNAME && !configured) {
+    console.warn("TELEGRAM_BOT_USERNAME is not a bot username (5-32 letters, digits or _, ending in 'bot'); ignoring it.");
+  }
+  if (!token) return configured;
   if (cachedBot?.token === token) return cachedBot.username;
   try {
     const res = await fetch(`https://api.telegram.org/bot${token}/getMe`, { signal: AbortSignal.timeout(3000) });
     const body = (await res.json()) as { ok?: boolean; result?: { username?: string } };
-    const username = body.ok && body.result?.username ? body.result.username : null;
+    const username = body.ok ? normalizeBotUsername(body.result?.username) : null;
+    if (!username) {
+      console.warn("Telegram getMe failed for TELEGRAM_BOT_TOKEN; is the token right?");
+      return configured;
+    }
+    if (configured && configured.toLowerCase() !== username.toLowerCase()) {
+      console.warn(`TELEGRAM_BOT_USERNAME (${configured}) is not the bot of TELEGRAM_BOT_TOKEN (${username}); using ${username}.`);
+    }
     cachedBot = { token, username };
     return username;
   } catch {
-    return null; // try again on the next request
+    return configured; // Telegram unreachable; try again on the next request
   }
 }

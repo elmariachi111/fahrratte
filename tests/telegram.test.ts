@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { verifyTelegramLogin } from "@/lib/telegram-login";
+import { normalizeBotUsername, verifyTelegramLogin } from "@/lib/telegram-login";
 
 const BOT_TOKEN = "123456:TEST-token";
 
@@ -40,5 +40,21 @@ describe("Telegram login verification", () => {
 
   it("rejects answers without a signature", async () => {
     expect((await verifyTelegramLogin(fields, BOT_TOKEN, now)).ok).toBe(false);
+  });
+});
+
+describe("normalizeBotUsername", () => {
+  it("accepts and cleans up the forms people paste", () => {
+    expect(normalizeBotUsername("fahrratte_bot")).toBe("fahrratte_bot");
+    expect(normalizeBotUsername("@FahrratteBot")).toBe("FahrratteBot");
+    expect(normalizeBotUsername(" https://t.me/fahrratte_bot ")).toBe("fahrratte_bot");
+    expect(normalizeBotUsername("telegram.me/fahrratte_bot?start=1")).toBe("fahrratte_bot");
+  });
+  it("rejects what can't be a bot username", () => {
+    expect(normalizeBotUsername("")).toBeNull();
+    expect(normalizeBotUsername(undefined)).toBeNull();
+    expect(normalizeBotUsername("Fahrratte Bot")).toBeNull();
+    expect(normalizeBotUsername("fahrratte")).toBeNull();
+    expect(normalizeBotUsername("123456:ABC-token")).toBeNull();
   });
 });
