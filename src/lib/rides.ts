@@ -2,6 +2,7 @@ import { and, arrayContains, asc, eq, gte, inArray, isNull, lte, or, sql } from 
 import { z } from "zod";
 import { getDb, schema } from "./db";
 import { newId } from "./ids";
+import { parseRouteUrl } from "./route-links";
 import { berlinLocalToDate } from "./time";
 import { generateAgentToken } from "./tokens";
 import {
@@ -48,6 +49,13 @@ const rideFields = z.object({
       })
       .optional(),
     routeId: z.string().optional(),
+    routeUrl: z
+      .string()
+      .trim()
+      .max(500)
+      .refine((u) => parseRouteUrl(u) !== null, { message: "must be an https link" })
+      .optional()
+      .describe("link to the route on Komoot, Strava, Ride with GPS, … (optional)"),
 });
 
 type PinFields = { meetingLat?: number; meetingLng?: number };
@@ -83,6 +91,7 @@ export type RideSummary = {
   going: number;
   maxRiders: number | null;
   hasRoute: boolean;
+  routeUrl: string | null;
   /** First point of the attached route as [lng, lat], used as a map pin when the host set none. */
   routeStart: [number, number] | null;
 };
@@ -163,6 +172,7 @@ export async function listUpcomingRides(f: RideFilter = {}) {
       host: schema.user.name,
       going: sql<number>`(select count(*)::int from ${schema.rsvps} where ${schema.rsvps.rideId} = ${r.id} and ${schema.rsvps.status} = 'going')`,
       hasRoute: sql<boolean>`${r.routeId} is not null`,
+      routeUrl: r.routeUrl,
       routeStart: sql<[number, number] | null>`(select ${schema.routes.geometry}->'coordinates'->0 from ${schema.routes} where ${schema.routes.id} = ${r.routeId})`,
     })
     .from(r)
@@ -195,6 +205,7 @@ export async function listPublicRoutes(opts: { limit?: number } = {}) {
     .select({
       routeId: schema.routes.id,
       name: schema.routes.name,
+      description: schema.routes.description,
       distanceKm: schema.routes.distanceKm,
       geometry: schema.routes.geometry,
       owner: schema.user.name,
@@ -236,6 +247,23 @@ export async function setRoutePublic(userId: string, routeId: string, isPublic: 
     .where(and(eq(schema.routes.id, routeId), eq(schema.routes.ownerId, userId)))
     .returning({ id: schema.routes.id });
   if (!updated.length) throw new Error("route not found among your routes");
+}
+
+export const routeDetailsSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  description: z.string().trim().max(4000).default(""),
+});
+
+/** Owner-only: rename a route or change its description. */
+export async function updateRouteDetails(userId: string, routeId: string, input: unknown) {
+  const details = routeDetailsSchema.parse(input);
+  const updated = await getDb()
+    .update(schema.routes)
+    .set(details)
+    .where(and(eq(schema.routes.id, routeId), eq(schema.routes.ownerId, userId)))
+    .returning({ id: schema.routes.id });
+  if (!updated.length) throw new Error("route not found among your routes");
+  return details;
 }
 
 /** Route lines of the given rides (for drawing listed public rides on the map). */

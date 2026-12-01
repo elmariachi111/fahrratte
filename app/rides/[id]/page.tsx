@@ -4,6 +4,7 @@ import { getRide, setRsvp } from "@/lib/rides";
 import { getCurrentUser } from "@/lib/session";
 import { BIKE_TYPES, PACES, REGION_CENTRES, REGIONS, SURFACES } from "@/lib/vocab";
 import { RideMap } from "../../components/map";
+import { routePlatformName } from "@/lib/route-links";
 
 export const dynamic = "force-dynamic";
 
@@ -69,9 +70,20 @@ export default async function RidePage({
       {ride.description && <p style={{ whiteSpace: "pre-wrap" }}>{ride.description}</p>}
       {ride.route && (
         <div className="card">
-          Route: <strong>{ride.route.name}</strong>, {ride.route.distanceKm} km{" "}
-          <span className="muted">(start and end trimmed for privacy)</span>
+          Route:{" "}
+          <strong>
+            {ride.route.isPublic || isHost ? <a href={`/routes/${ride.route.id}`}>{ride.route.name}</a> : ride.route.name}
+          </strong>
+          , {ride.route.distanceKm} km <span className="muted">(start and end trimmed for privacy)</span>
+          {ride.route.description && <p style={{ whiteSpace: "pre-wrap", marginBottom: 0 }}>{ride.route.description}</p>}
         </div>
+      )}
+      {ride.routeUrl && (
+        <p>
+          <a href={ride.routeUrl} rel="noopener noreferrer nofollow" target="_blank">
+            Open the route on {routePlatformName(ride.routeUrl)}
+          </a>
+        </p>
       )}
       {ride.whatsappEventUrl && (
         <p>

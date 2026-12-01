@@ -2,6 +2,7 @@ import Link from "next/link";
 import { filtersFromSearchParams, listPublicRoutes, listUpcomingRides, routeLinesForRides, type RideSummary } from "@/lib/rides";
 import { BIKE_TYPES, PACES, REGION_CENTRES, REGIONS, SURFACES, type Region } from "@/lib/vocab";
 import { RideMap } from "./components/map";
+import { routePlatformName } from "@/lib/route-links";
 
 export const dynamic = "force-dynamic";
 
@@ -155,7 +156,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<SP>
               <span className="tag">{PACES[ride.pace]}</span>
               <span className="tag">{SURFACES[ride.surface]}</span>
               {ride.distanceKm && <span className="tag">{ride.distanceKm} km</span>}
-              {ride.hasRoute && <span className="tag">route</span>}
+              {ride.hasRoute && <span className="tag">route on map</span>}
+              {ride.routeUrl && <span className="tag">route on {routePlatformName(ride.routeUrl)}</span>}
               <span className="tag">
                 {ride.going} going{ride.maxRiders ? ` of ${ride.maxRiders}` : ""}
               </span>

@@ -156,6 +156,7 @@ export const routes = pgTable("routes", {
     .references(() => user.id, { onDelete: "cascade" }),
   importId: text("import_id").references(() => imports.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
+  description: text("description").notNull().default(""),
   distanceKm: real("distance_km").notNull(),
   /** GeoJSON LineString, [lon, lat, ele?] */
   geometry: jsonb("geometry").notNull(),
@@ -189,6 +190,8 @@ export const rides = pgTable("rides", {
   noDrop: boolean("no_drop").notNull().default(true),
   maxRiders: integer("max_riders"),
   whatsappEventUrl: text("whatsapp_event_url"),
+  /** Link to the route on another platform (Komoot, Strava, …). Used instead of, or next to, an imported route. */
+  routeUrl: text("route_url"),
   routeId: text("route_id").references(() => routes.id, { onDelete: "set null" }),
   cancelledAt: timestamp("cancelled_at"),
   createdAt: timestamp("created_at").notNull().defaultNow(),

@@ -17,6 +17,7 @@ import {
   listPublicRoutes,
   listUpcomingRides,
   setRoutePublic,
+  updateRouteDetails,
   setRsvp,
 } from "@/lib/rides";
 import { agentFilterSchema, agentProfilePatch } from "@/lib/agent-schemas";
@@ -75,6 +76,23 @@ const handler = createMcpHandler(
     );
 
     server.registerTool(
+      "update_route_details",
+      {
+        title: "Rename or describe one of my routes",
+        description: "Set the name and description of one of the token's member's routes.",
+        inputSchema: z.object({
+          routeId: z.string(),
+          name: z.string().min(2).max(120),
+          description: z.string().max(4000).optional(),
+        }),
+      },
+      async ({ routeId, name, description }, ctx) => {
+        const userId = memberFrom(ctx.http?.authInfo, "rides:write");
+        return text(await updateRouteDetails(userId, routeId, { name, description: description ?? "" }));
+      },
+    );
+
+    server.registerTool(
       "get_ride",
       {
         title: "Get a ride",
@@ -100,7 +118,7 @@ const handler = createMcpHandler(
       {
         title: "Announce a ride",
         description:
-          "Announce a social ride as the token's member. Ask the people involved before announcing on their behalf.",
+          "Announce a social ride as the token's member. Ask the people involved before announcing on their behalf. To share the route, prefer routeUrl (a Komoot/Strava/… link) over importing it.",
         inputSchema: agentRideSchema,
       },
       async (input, ctx) => {

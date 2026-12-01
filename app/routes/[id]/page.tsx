@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { getRoute, setRoutePublic } from "@/lib/rides";
+import { getRoute, setRoutePublic, updateRouteDetails } from "@/lib/rides";
 import { getCurrentUser } from "@/lib/session";
 import { REGION_CENTRES } from "@/lib/vocab";
 import { RideMap } from "../../components/map";
@@ -27,12 +27,24 @@ export default async function RoutePage({ params }: { params: Promise<{ id: stri
     revalidatePath(`/routes/${id}`);
   }
 
+  async function saveDetails(formData: FormData) {
+    "use server";
+    const me = await getCurrentUser();
+    if (!me) return;
+    await updateRouteDetails(me.id, id, {
+      name: String(formData.get("name") ?? ""),
+      description: String(formData.get("description") ?? ""),
+    });
+    revalidatePath(`/routes/${id}`);
+  }
+
   return (
     <>
       <h1>{route.name}</h1>
       <p className="muted">
         {route.distanceKm} km · shared by {route.owner} · start and end trimmed for privacy when imported
       </p>
+      {route.description && <p style={{ whiteSpace: "pre-wrap" }}>{route.description}</p>}
       <RideMap pins={[]} lines={[{ id: route.id, coordinates: route.geometry.coordinates }]} centre={REGION_CENTRES.berlin} />
       {mine && (
         <form action={toggle} className="row">
@@ -40,6 +52,24 @@ export default async function RoutePage({ params }: { params: Promise<{ id: stri
           <button className="secondary">{route.isPublic ? "Make private" : "Make public"}</button>
           <Link href={`/rides/new?route=${route.id}`}>Announce a ride with it</Link>
         </form>
+      )}
+      {mine && (
+        <details className="card">
+          <summary>Edit name and description</summary>
+          <form action={saveDetails} className="stack" style={{ marginTop: 12 }}>
+            <label>Name<input name="name" defaultValue={route.name} required minLength={2} maxLength={120} /></label>
+            <label>
+              Description
+              <textarea
+                name="description"
+                rows={4}
+                defaultValue={route.description}
+                placeholder="Mostly quiet roads, one cobbled stretch after Spandau, café at the lake"
+              />
+            </label>
+            <button>Save</button>
+          </form>
+        </details>
       )}
       {route.rides.length > 0 && (
         <>
