@@ -82,7 +82,7 @@ export function RideMap({
       type: "FeatureCollection" as const,
       features: lines.map((l) => ({
         type: "Feature" as const,
-        properties: { id: l.id },
+        properties: { id: l.id, href: l.href ?? "" },
         geometry: { type: "LineString" as const, coordinates: l.coordinates },
       })),
     };
@@ -97,6 +97,14 @@ export function RideMap({
           source: sourceId,
           paint: { "line-color": "#c2410c", "line-width": 4, "line-opacity": 0.8 },
         });
+        if (lines.some((l) => l.href)) {
+          map.on("click", "route-lines", (e) => {
+            const href = e.features?.[0]?.properties?.href;
+            if (typeof href === "string" && href.startsWith("/")) location.assign(href);
+          });
+          map.on("mouseenter", "route-lines", () => (map.getCanvas().style.cursor = "pointer"));
+          map.on("mouseleave", "route-lines", () => (map.getCanvas().style.cursor = ""));
+        }
       });
     }
     const all: [number, number][] = [...pins.map((p) => [p.lng, p.lat] as [number, number]), ...lines.flatMap((l) => l.coordinates)];

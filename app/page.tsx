@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { filtersFromSearchParams, listPublicRoutes, listUpcomingRides, type RideSummary } from "@/lib/rides";
+import { filtersFromSearchParams, listPublicRoutes, listUpcomingRides, routeLinesForRides, type RideSummary } from "@/lib/rides";
 import { BIKE_TYPES, PACES, REGION_CENTRES, REGIONS, SURFACES, type Region } from "@/lib/vocab";
 import { RideMap } from "./components/map";
 
@@ -28,9 +28,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<SP>
   const f = { ...filters, region };
   const [rides, routes] = await Promise.all([
     view === "routes" ? Promise.resolve([] as RideSummary[]) : listUpcomingRides(f),
-    view === "list" ? Promise.resolve([]) : listPublicRoutes({ region }),
+    view === "routes" ? listPublicRoutes() : Promise.resolve([]),
   ]);
-  const shownRoutes = routes;
+  const rideLines = view === "map" ? await routeLinesForRides(rides.filter((r) => r.hasRoute).map((r) => r.id)) : [];
   // On the map, a ride without a pin is placed at the start of its route.
   const pinOf = (r: RideSummary) =>
     r.meetingLat !== null && r.meetingLng !== null
@@ -38,10 +38,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<SP>
       : r.routeStart
         ? { lat: r.routeStart[1], lng: r.routeStart[0], approx: true }
         : null;
-  const rideIds = new Set(rides.map((r) => r.id));
-  const mapLines = routes
-    .filter((r) => rideIds.has(r.rideId))
-    .map((r) => ({ id: r.routeId + r.rideId, coordinates: r.geometry.coordinates }));
+  const mapLines = rideLines.map((r) => ({ id: r.routeId + r.rideId, coordinates: r.geometry.coordinates }));
   const unmapped = rides.filter((r) => !pinOf(r));
   const chosen = (k: string) => {
     const v = sp[k];
@@ -169,21 +166,22 @@ export default async function Home({ searchParams }: { searchParams: Promise<SP>
 
       {view === "routes" && (
         <>
-          <p className="muted">Routes hosts attached to public rides. A route on its own stays private to its owner.</p>
-          {shownRoutes.length > 0 && (
+          <p className="muted">
+            Routes members chose to share, across Berlin, Brandenburg and Mecklenburg-Vorpommern. Share your own from{" "}
+            <Link href="/me#routes">your page</Link>.
+          </p>
+          {routes.length > 0 && (
             <RideMap
               centre={REGION_CENTRES[region]}
               pins={[]}
-              lines={shownRoutes.map((r) => ({ id: r.routeId + r.rideId, coordinates: r.geometry.coordinates }))}
+              lines={routes.map((r) => ({ id: r.routeId, coordinates: r.geometry.coordinates, href: `/routes/${r.routeId}` }))}
             />
           )}
-          {shownRoutes.length === 0 && <div className="card">No public routes in {REGIONS[region]} yet.</div>}
-          {shownRoutes.map((r) => (
-            <div className="card" key={r.routeId + r.rideId}>
-              <strong>{r.name}</strong>, {r.distanceKm} km · {SURFACES[r.surface]}
-              <div className="muted">
-                Ridden on <Link href={`/rides/${r.rideId}`}>{r.rideTitle}</Link>, {when(r.startsAt)}
-              </div>
+          {routes.length === 0 && <div className="card">No public routes yet.</div>}
+          {routes.map((r) => (
+            <div className="card" key={r.routeId}>
+              <Link href={`/routes/${r.routeId}`}><strong>{r.name}</strong></Link>, {r.distanceKm} km
+              <div className="muted">shared by {r.owner}</div>
             </div>
           ))}
         </>

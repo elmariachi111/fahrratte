@@ -16,6 +16,7 @@ import {
   getRide,
   listPublicRoutes,
   listUpcomingRides,
+  setRoutePublic,
   setRsvp,
 } from "@/lib/rides";
 import { agentFilterSchema, agentProfilePatch } from "@/lib/agent-schemas";
@@ -52,10 +53,25 @@ const handler = createMcpHandler(
       "list_routes",
       {
         title: "List public routes",
-        description: "Routes that hosts attached to public rides, with their line geometry (GeoJSON). Public.",
-        inputSchema: z.object({ region: z.enum(REGION_KEYS).optional(), limit: z.number().int().positive().max(100).optional() }),
+        description: "Routes members marked public, with their line geometry (GeoJSON LineString). Public, no token needed.",
+        inputSchema: z.object({ limit: z.number().int().positive().max(100).optional() }),
       },
-      async ({ region, limit }) => text(await listPublicRoutes({ region, limit })),
+      async ({ limit }) => text(await listPublicRoutes({ limit })),
+    );
+
+    server.registerTool(
+      "set_route_public",
+      {
+        title: "Share or unshare one of my routes",
+        description:
+          "Make one of the token's member's routes public (shown on the website and to agents) or private again. Ask the member first.",
+        inputSchema: z.object({ routeId: z.string(), isPublic: z.boolean() }),
+      },
+      async ({ routeId, isPublic }, ctx) => {
+        const userId = memberFrom(ctx.http?.authInfo, "rides:write");
+        await setRoutePublic(userId, routeId, isPublic);
+        return text({ routeId, isPublic, url: isPublic ? `${origin()}/routes/${routeId}` : undefined });
+      },
     );
 
     server.registerTool(

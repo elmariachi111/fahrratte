@@ -187,31 +187,66 @@ export async function listUpcomingRides(f: RideFilter = {}) {
   return rows as RideSummary[];
 }
 
-/**
- * Routes anyone may see: those a host attached to a public, not cancelled ride.
- * A route on its own stays private to its owner.
- */
-export async function listPublicRoutes(opts: { region?: Region; limit?: number } = {}) {
-  const db = getDb();
-  const r = schema.rides;
-  const rows = await db
+export type RouteLine = { type: "LineString"; coordinates: [number, number][] };
+
+/** Routes their owners marked public, newest first. */
+export async function listPublicRoutes(opts: { limit?: number } = {}) {
+  const rows = await getDb()
     .select({
       routeId: schema.routes.id,
       name: schema.routes.name,
       distanceKm: schema.routes.distanceKm,
       geometry: schema.routes.geometry,
-      rideId: r.id,
-      rideTitle: r.title,
-      startsAt: r.startsAt,
-      region: r.region,
-      surface: r.surface,
+      owner: schema.user.name,
+      createdAt: schema.routes.createdAt,
     })
-    .from(r)
-    .innerJoin(schema.routes, eq(schema.routes.id, r.routeId))
-    .where(and(eq(r.visibility, "public"), isNull(r.cancelledAt), opts.region ? eq(r.region, opts.region) : undefined))
-    .orderBy(sql`${r.startsAt} desc`)
+    .from(schema.routes)
+    .innerJoin(schema.user, eq(schema.user.id, schema.routes.ownerId))
+    .where(eq(schema.routes.isPublic, true))
+    .orderBy(sql`${schema.routes.createdAt} desc`)
     .limit(opts.limit ?? 100);
-  return rows as Array<Omit<(typeof rows)[number], "geometry"> & { geometry: { type: "LineString"; coordinates: [number, number][] } }>;
+  return rows as Array<Omit<(typeof rows)[number], "geometry"> & { geometry: RouteLine }>;
+}
+
+/** One route, if it is public or the viewer owns it, with the public rides that use it. */
+export async function getRoute(id: string, viewerId?: string | null) {
+  const db = getDb();
+  const [row] = await db
+    .select({ route: schema.routes, owner: schema.user.name })
+    .from(schema.routes)
+    .innerJoin(schema.user, eq(schema.user.id, schema.routes.ownerId))
+    .where(eq(schema.routes.id, id))
+    .limit(1);
+  if (!row || (!row.route.isPublic && row.route.ownerId !== viewerId)) return null;
+  const rides = await db
+    .select({ id: schema.rides.id, title: schema.rides.title, startsAt: schema.rides.startsAt })
+    .from(schema.rides)
+    .where(and(eq(schema.rides.routeId, id), eq(schema.rides.visibility, "public"), isNull(schema.rides.cancelledAt)))
+    .orderBy(sql`${schema.rides.startsAt} desc`)
+    .limit(20);
+  const { importId: _i, ...route } = row.route;
+  return { ...route, geometry: route.geometry as RouteLine, owner: row.owner, rides };
+}
+
+/** Owner-only: make a route public or private again. */
+export async function setRoutePublic(userId: string, routeId: string, isPublic: boolean) {
+  const updated = await getDb()
+    .update(schema.routes)
+    .set({ isPublic })
+    .where(and(eq(schema.routes.id, routeId), eq(schema.routes.ownerId, userId)))
+    .returning({ id: schema.routes.id });
+  if (!updated.length) throw new Error("route not found among your routes");
+}
+
+/** Route lines of the given rides (for drawing listed public rides on the map). */
+export async function routeLinesForRides(rideIds: string[]) {
+  if (!rideIds.length) return [];
+  const rows = await getDb()
+    .select({ rideId: schema.rides.id, routeId: schema.routes.id, geometry: schema.routes.geometry })
+    .from(schema.rides)
+    .innerJoin(schema.routes, eq(schema.routes.id, schema.rides.routeId))
+    .where(and(inArray(schema.rides.id, rideIds), eq(schema.rides.visibility, "public")));
+  return rows as Array<{ rideId: string; routeId: string; geometry: RouteLine }>;
 }
 
 /** Whether a viewer may see a ride: public, or host/rider, or holding the invite token. */
@@ -339,6 +374,7 @@ export async function listMyRoutes(userId: string) {
       distanceKm: schema.routes.distanceKm,
       geometry: schema.routes.geometry,
       importId: schema.routes.importId,
+      isPublic: schema.routes.isPublic,
       createdAt: schema.routes.createdAt,
     })
     .from(schema.routes)

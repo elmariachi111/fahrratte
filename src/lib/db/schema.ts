@@ -159,6 +159,8 @@ export const routes = pgTable("routes", {
   distanceKm: real("distance_km").notNull(),
   /** GeoJSON LineString, [lon, lat, ele?] */
   geometry: jsonb("geometry").notNull(),
+  /** Shown to everyone on the routes page, the map and to agents. Off until the owner turns it on. */
+  isPublic: boolean("is_public").notNull().default(false),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 

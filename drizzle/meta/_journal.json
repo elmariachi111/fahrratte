@@ -15,6 +15,13 @@
       "when": 1796151602076,
       "tag": "0001_uc1_to_uc4",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796154152646,
+      "tag": "0002_public_routes",
+      "breakpoints": true
     }
   ]
 }
