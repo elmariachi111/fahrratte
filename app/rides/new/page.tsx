@@ -46,10 +46,10 @@ async function create(formData: FormData) {
   redirect(inviteToken ? `/rides/${id}?invite=${inviteToken}&created=1` : `/rides/${id}`);
 }
 
-export default async function NewRide({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+export default async function NewRide({ searchParams }: { searchParams: Promise<{ error?: string; route?: string }> }) {
   const user = await getCurrentUser();
   if (!user) redirect("/signin");
-  const { error } = await searchParams;
+  const { error, route } = await searchParams;
   const routes = await getDb()
     .select({ id: schema.routes.id, name: schema.routes.name, distanceKm: schema.routes.distanceKm })
     .from(schema.routes)
@@ -94,7 +94,7 @@ export default async function NewRide({ searchParams }: { searchParams: Promise<
             ))}
           </div>
         </fieldset>
-        <RoutePicker routes={routes} />
+        <RoutePicker routes={routes} initialRouteId={routes.some((r) => r.id === route) ? route : undefined} />
         <fieldset>
           <legend>Who can see it</legend>
           <label className="check">

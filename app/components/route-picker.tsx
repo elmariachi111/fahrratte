@@ -17,9 +17,9 @@ const SOURCES: { value: CleanPackage["source"]; label: string }[] = [
  * cleaned in the browser with the same cleaner as /import; only the clean
  * package reaches the server. Writes the chosen route id to `routeId`.
  */
-export function RoutePicker({ routes: initial }: { routes: RouteOption[] }) {
+export function RoutePicker({ routes: initial, initialRouteId }: { routes: RouteOption[]; initialRouteId?: string }) {
   const [routes, setRoutes] = useState(initial);
-  const [routeId, setRouteId] = useState("");
+  const [routeId, setRouteId] = useState(initialRouteId ?? "");
   const [source, setSource] = useState<CleanPackage["source"]>("komoot");
   const [zone, setZone] = useState(500);
   const [status, setStatus] = useState("");
