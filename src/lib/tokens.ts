@@ -1,4 +1,4 @@
-export const AGENT_SCOPES = ["rides:read", "rides:write", "me:read"] as const;
+export const AGENT_SCOPES = ["rides:read", "rides:write", "me:read", "me:write"] as const;
 export type AgentScope = (typeof AGENT_SCOPES)[number];
 
 const TOKEN_PREFIX = "fr_";

@@ -14,6 +14,8 @@ export const retention = {
   session: { class: "delete", exported: false },
   account: { class: "delete", exported: false },
   verification: { class: "delete", exported: false },
+  passkey: { class: "delete", exported: true },
+  profiles: { class: "delete", exported: true },
   consents: { class: "delete", exported: true },
   imports: { class: "delete", exported: true },
   routes: { class: "delete", exported: true },

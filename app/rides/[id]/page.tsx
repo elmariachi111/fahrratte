@@ -1,14 +1,32 @@
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { getRide, PACES, REGIONS, setRsvp } from "@/lib/rides";
+import { getRide, setRsvp } from "@/lib/rides";
 import { getCurrentUser } from "@/lib/session";
+import { BIKE_TYPES, PACES, REGION_CENTRES, REGIONS, SURFACES } from "@/lib/vocab";
+import { RideMap } from "../../components/map";
 
 export const dynamic = "force-dynamic";
 
-export default async function RidePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function RidePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ invite?: string; created?: string }>;
+}) {
   const { id } = await params;
-  const [ride, user] = await Promise.all([getRide(id), getCurrentUser()]);
+  const { invite, created } = await searchParams;
+  const user = await getCurrentUser();
+  const ride = await getRide(id, { userId: user?.id, invite });
   if (!ride) notFound();
+  const isHost = user?.id === ride.hostId;
+  const origin = process.env.BETTER_AUTH_URL ?? "https://fahrratte.de";
+  const inviteUrl = ride.inviteToken ? `${origin}/rides/${ride.id}?invite=${ride.inviteToken}` : null;
+  const pins = ride.meetingLat !== null && ride.meetingLng !== null
+    ? [{ id: ride.id, lat: ride.meetingLat, lng: ride.meetingLng, title: "Meeting point", subtitle: ride.meetingPoint }]
+    : [];
+  const routeGeometry = ride.route?.geometry as { coordinates: [number, number][] } | undefined;
+  const lines = routeGeometry ? [{ id: ride.route!.id, coordinates: routeGeometry.coordinates }] : [];
   const mine = user ? ride.riders.find((r) => r.userId === user.id) : undefined;
 
   async function rsvp(formData: FormData) {
@@ -16,7 +34,7 @@ export default async function RidePage({ params }: { params: Promise<{ id: strin
     const me = await getCurrentUser();
     if (!me) redirect("/signin");
     const status = String(formData.get("status")) as "going" | "maybe" | "none";
-    await setRsvp(id, me.id, status);
+    await setRsvp(id, me.id, status, invite);
     revalidatePath(`/rides/${id}`);
   }
 
@@ -31,8 +49,22 @@ export default async function RidePage({ params }: { params: Promise<{ id: strin
         {ride.beginnerFriendly && <span className="tag">beginner friendly</span>}
         {ride.noDrop && <span className="tag">no-drop</span>}
         <span className="tag">{PACES[ride.pace]}</span>
+        <span className="tag">{SURFACES[ride.surface]}</span>
         {ride.distanceKm && <span className="tag">{ride.distanceKm} km</span>}
+        {ride.bikeTypes.length > 0 && (
+          <span className="tag">{ride.bikeTypes.map((b) => BIKE_TYPES[b as keyof typeof BIKE_TYPES] ?? b).join(", ")}</span>
+        )}
+        {ride.visibility === "unlisted" && <span className="tag">invite only</span>}
       </div>
+      {isHost && inviteUrl && (
+        <div className="card">
+          {created ? "Your ride is up. " : ""}Only people with this link can see and join it:{" "}
+          <code style={{ wordBreak: "break-all" }}>{inviteUrl}</code>
+        </div>
+      )}
+      {(pins.length > 0 || lines.length > 0) && (
+        <RideMap pins={pins} lines={lines} centre={REGION_CENTRES[ride.region]} small />
+      )}
       {ride.cancelledAt && <p><strong>This ride was cancelled.</strong></p>}
       {ride.description && <p style={{ whiteSpace: "pre-wrap" }}>{ride.description}</p>}
       {ride.route && (

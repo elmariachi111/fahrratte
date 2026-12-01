@@ -2,6 +2,8 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins";
+import { passkey } from "@better-auth/passkey";
+import { telegramLogin } from "./telegram-login";
 import { getDb, schema } from "./db";
 
 async function sendMagicLinkEmail(email: string, url: string) {
@@ -40,6 +42,7 @@ function createAuth() {
         session: schema.session,
         account: schema.account,
         verification: schema.verification,
+        passkey: schema.passkey,
       },
     }),
     emailAndPassword: { enabled: false },
@@ -56,6 +59,12 @@ function createAuth() {
         expiresIn: 15 * 60,
         sendMagicLink: async ({ email, url }) => sendMagicLinkEmail(email, url),
       }),
+      passkey({
+        rpName: "Fahrratte",
+        // Defaults to the host of BETTER_AUTH_URL; set PASSKEY_RP_ID only to share passkeys across subdomains.
+        rpID: process.env.PASSKEY_RP_ID || undefined,
+      }),
+      telegramLogin({ botToken: () => process.env.TELEGRAM_BOT_TOKEN }),
       nextCookies(),
     ],
   });
