@@ -1,6 +1,6 @@
 # Fahrratte: plan, feature overview and tech survey
 
-Plan as of 1 December 2026. Living version: the Fahrratte plan doc.
+Plan as of 1 December 2026 (ride channels added the same day). Living version: the Fahrratte plan doc.
 
 ## Summary
 
@@ -9,6 +9,7 @@ Build Fahrratte as a single TypeScript app (Next.js + Payload CMS + Better Auth 
 - **People first.** The audience is beginners, leisure riders and people rethinking their mobility: ask for company, find a commute buddy, extend your range, get repair help.
 - **Rides first.** Phase 1 is a ride board with help requests, routes, groups, a Telegram bot and a read-only MCP server, plus full export and delete from day one.
 - **Exports in, links out.** Members bring their own GDPR data exports (Strava ZIP, Komoot GPX, Garmin FIT) and we keep only the GPS tracks they pick; for planning, training, repairs and trains we link out to the platforms that do it best.
+- **Rides are planned in ride channels.** Telegram groups per interest, starting point or destination, where a bot turns "Saturday 10:00 at Ostkreuz?" and "bin dabei" into a ride and an attendance list after one tap. This is built first.
 - **Telegram carries chat, WhatsApp gets links.** WhatsApp's Groups API caps bots at 8 participants, so WhatsApp gets a 1:1 RSVP bot, a Channel and rich share links.
 - **Verified without names.** The German Online-Ausweis (and from January 2027 the "d-you" EUDI wallet) can confirm "unique adult" without handing us a name.
 - **No points, ever.** Trust comes from verification and shared rides, not scores.
@@ -105,7 +106,13 @@ These are the core of the project for beginners and leisure riders, and they rel
 36. **UC36 Keep it current.** When the chat moves the ride to 11:00 or cancels it, the bot proposes the update to the ride's host and applies it after a tap.
 37. **UC37 Spot new groups and news.** "We should do this every Tuesday" or a shared article becomes a suggested group, recurring ride or news post, again only after the people involved agree.
 
-How it works (early notes; the Telegram and WhatsApp details will be designed later): the bot keeps no copy of the chat. It reads messages in memory, drafts a proposal, and stores only what was approved plus who approved it, linked to the consent ledger. Telegram bots need group privacy mode turned off (an admin setting) to read along, and members are told in the group that the bot is there. WhatsApp can't do this in normal groups, because its Groups API stops at 8 participants, so WhatsApp users forward a message to the 1:1 bot instead. Any agent drafting proposals (an LLM) runs with a data-processing agreement and no training on chat content.
+### Ride channels
+
+38. **UC38 Join a ride channel.** Channels exist for an interest ("gravel", "family rides", "after-work"), a starting point ("Pankow", "Ostkreuz") or a destination ("Müggelsee", "Werder"). Joining the Telegram group joins the channel; the website lists every public channel and links to its group.
+39. **UC39 Plan a ride in the chat.** Anyone floats an idea; the channel settles day and time (a native poll when there are options), meeting point, route link and waypoints. The bot keeps one ride card per ride current, so nobody has to scroll back to find what was decided.
+40. **UC40 Say it plainly.** "Bin dabei", "I'll join at the bakery", "muss leider absagen" update a member's attendance after one tap, without commands, the website or an account set up beforehand.
+
+How it works is designed in *Ride channels: planning rides in the chat* below. In short: commands, buttons, polls and reactions are explicit acts and apply directly; anything the bot infers from plain text is shown as a proposal and applies only after the right person taps yes. The bot keeps no copy of the chat. WhatsApp can't host this in normal groups, because its Groups API stops at 8 participants, so WhatsApp users forward a message to the 1:1 bot instead (Phase 2).
 
 ## Prior art: who already does this
 
@@ -146,7 +153,7 @@ Phase 1 is a usable ride board with Telegram and MCP; everything that depends on
 | Export imports | In-browser cleaner and CLI for single files (GPX, FIT, TCX); server accepts clean packages only | Cleaners for whole export ZIPs (Strava, Garmin, Google Takeout, Apple Health); agent skill + local MCP; own-container image | Attested enclave for people without a capable device; more formats on request |
 | After the ride | Rider attaches own FIT/GPX, photos, thanks (UC8) | Pick from an imported export instead of uploading again | — |
 | Groups | Groups with roles, group calendar, invite links (UC14) | Threaded discussions bridged to Telegram (UC15) | Federation with Mobilizon / Mastodon via ActivityPub |
-| Chat channels | Telegram bot: post ride, inline RSVP, "rides near me", help requests | Telegram read-along that asks before posting rides, updates and new groups (UC35–UC37); WhatsApp 1:1 bot and Channel, rich share links (UC5) | Matrix bridge if asked for |
+| Chat channels | **First:** ride channels on Telegram: commands, ride cards, polls, inline RSVP, then read-along intent detection that asks before saving (UC5, UC35, UC36, UC38–UC40); help requests | Spotting new groups and news (UC37); WhatsApp 1:1 bot and Channel, rich share links (UC5) | Matrix bridge if asked for |
 | Agents | MCP server, read-only: search rides, routes, help requests | MCP write tools: RSVP, ask for company, create ride from route (UC23) | Per-group agent policies |
 | Place notes | — | Cafés, closures, repair spots (UC13); near-misses link to SimRa | Open data export for cities |
 | Advocacy | — | Stadtradeln team page and km summary (UC17) | Opt-in research pool (UC19) |
@@ -155,6 +162,158 @@ Phase 1 is a usable ride board with Telegram and MCP; everything that depends on
 | Your data | Consent centre, export, delete, remove an import, deletion receipt (UC24, UC25) | Per-import "remove everything from this file" | Self-host package, import from export (UC26) |
 
 Deliberately left out, in line with "no gamification": points, badges, streaks, leaderboards, segment KOMs, levels, "top contributor" rankings and any public comparison of members. A member's own history (UC18) shows plain facts only to that member.
+
+## Ride channels: planning rides in the chat
+
+Members plan rides where they already talk: in Telegram groups that each serve one interest, starting point or destination. A Fahrratte bot in each group turns commands, button taps, poll votes and plain sentences into rides and attendance, asks before it saves anything it only inferred, and keeps no copy of the chat. This is the first thing we build, before the rest of Phase 1. Designed 1 December 2026; nothing here is implemented yet.
+
+### What a ride channel is
+
+A ride channel is a Fahrratte record linked to one Telegram supergroup. Telegram calls its broadcast feeds "channels"; ours are ordinary groups, so people can talk.
+
+| Kind | Example | What it anchors |
+| --- | --- | --- |
+| Interest | "Gravel Berlin", "Family rides", "After-work loops" | Tags, pace band |
+| Starting point | "Pankow", "Ostkreuz", "Potsdam Hbf" | A district from the fixed list in `src/lib/vocab.ts`, optionally a public meeting spot |
+| Destination | "Müggelsee", "Werder (Havel)", "Usedom" | A public place, optionally a route |
+
+- **Joining.** Joining the Telegram group is joining the channel. The website lists public channels with their invite link (UC38). We know someone is in a channel only after they first act there (a tap, a command, a confirmed sentence), because bots can't list group members.
+- **Rides live in channels.** Every ride a channel plans belongs to it (`rides.channel_id`). Rides created on the website can pick a channel and are then posted there (UC5).
+- **Forum topics, optional.** If the group has topics turned on, the bot opens one topic per planned ride, so each ride's details and chatter stay together. Without topics, everything happens in the main chat and the ride card is pinned.
+- **Groups (UC14).** A ride channel is the first, public form of a group. Private groups, invite-only membership and shared route libraries build on the same tables later.
+- **Setting one up.** A member creates the channel on the website (or with `/newchannel` in a private chat with the bot), adds the bot to the Telegram group as admin, and sends `/link <code>` there. The bot posts a short notice that it is reading along, what it stores, and `/privacy`. Group admins can switch read-along off with `/quiet`; commands and buttons keep working.
+
+### What members can do in the chat
+
+Everything below works from the chat alone. The first time someone acts, the bot creates a pseudonymous Fahrratte account for their Telegram id with a random handle (the same path as Telegram login, UC2), after one tap on "Join Fahrratte as @kind-otter" with a link to the privacy policy.
+
+| Want to | Explicit way (applies directly) | Plain way (bot proposes, a tap confirms) |
+| --- | --- | --- |
+| Float an idea | `/idea Müggelsee loop, Saturday morning?` | "Anyone up for the Müggelsee loop on Saturday?" |
+| Plan a ride | `/ride Sat 10:00 Ostkreuz, 45 km, relaxed` | "Let's do Saturday 10:00 from Ostkreuz" |
+| Settle the time | `/when Sat 9:00, Sat 10:00, Sun 10:00` opens a native poll | "10 would be better for me" (counts as a poll suggestion, not a vote) |
+| Change time or meeting point | `/move 11:00`, `/meet Treptower Park S-Bahn` (host only) | "Let's meet at Treptower Park instead" |
+| Add a waypoint or route | `/via Café Liebling`, `/route <komoot link>` | "We could stop at the bakery in Erkner" |
+| Join, maybe, leave | Tap **I'm in / Maybe / Can't** on the ride card, react 👍 to it, or `/join`, `/maybe`, `/leave` | "Bin dabei", "Count me in", "Muss leider absagen" |
+| Cancel the ride | `/cancel` (host only) | "Sorry all, it's off tomorrow" |
+| See what's on | `/rides` lists the channel's upcoming rides and ideas | "What's planned this weekend?" (bot answers from the database, no proposal) |
+
+The **ride card** is one bot message per ride: title, status (idea, planned, cancelled), time, meeting point, route link, waypoints, pace, and the handles of who is in and who is maybe. The bot edits it in place after every change, pins it, and links it to the ride page. A member can't add or remove someone else.
+
+### Who can confirm what
+
+| Change | Confirmed by |
+| --- | --- |
+| My own attendance | Me |
+| A new idea | Its author; it shows as "idea" with no host yet |
+| Turning an idea into a planned ride | Whoever taps "I'll host"; they become host |
+| Time, meeting point, route, waypoints, cancel | The ride's host or a co-host; other members' taps count as "+1" and are shown to the host |
+| A ride on the website (public or unlisted) | The host, as on the website today |
+
+### Confirmation flow
+
+```mermaid
+sequenceDiagram
+  participant M as Member
+  participant G as Telegram group
+  participant W as Webhook (fra1)
+  participant I as Intent detection
+  participant DB as Postgres
+  M->>G: "Bin dabei am Samstag"
+  G->>W: update (message)
+  W->>W: prefilter: rule match, open ride in channel
+  W->>I: message text + channel state (no history)
+  I-->>W: {intent: join, ride: r_123, confidence: 0.92}
+  W->>DB: pending proposal (structured only, expires in 48 h)
+  W->>G: reply "Put you down for Sat 10:00 Müggelsee? [Yes] [No]"
+  M->>G: taps Yes
+  G->>W: callback_query (from = author)
+  W->>DB: RSVP going, proposal deleted, approval logged
+  W->>G: delete prompt, edit ride card
+```
+
+- **Prompts stay small.** One line, two or three buttons, a reply to the message it is about. After a decision or after 48 hours the bot deletes its prompt, so the chat isn't cluttered.
+- **Taps by the wrong person** get a private toast ("Only the host can change the time; your +1 is noted"), not a chat message.
+- **Members can skip the question** for their own attendance: `/settings` → "Apply my 'I'm in' without asking". Off by default.
+- **Undo.** Every applied change shows an **Undo** button on the ride card for 10 minutes.
+- **Agents use the same engine.** An MCP tool that changes a channel's ride creates the same proposal, which the host confirms in the chat or on the website.
+
+### Intent detection
+
+Explicit acts (commands, buttons, polls, reactions) need no intelligence and work from day one. Plain sentences go through three steps, so the language model sees only a small share of messages and only what it needs.
+
+1. **Skip.** Bot messages, service messages, media without a caption and messages in channels with read-along off are dropped at once.
+2. **Prefilter, no model.** A rule set in German and English flags messages that mention a weekday, date or time (parsed with `chrono-node`, which has a German parser), attendance phrases ("bin dabei", "ich komme", "count me in", "absagen", "schaffe es nicht"), places from the channel's vocabulary, or a route link; and any reply to a ride card or a bot prompt. We expect 15 to 30 % of messages to pass; the pilot will tell.
+3. **Extraction, small model.** The model gets the one message, the message it replies to (Telegram sends that along), and the channel's state (open rides with id, time, meeting point, waypoints; the author's current RSVPs). It returns JSON that our schema validates:
+
+| Intent | Fields |
+| --- | --- |
+| `idea`, `plan_ride` | title, day and time or time options, meeting point, distance, pace, route link |
+| `rsvp` | ride id, status (going, maybe, not going), "joining at" waypoint |
+| `change_time`, `change_meeting_point`, `add_waypoint`, `set_route` | ride id, new value |
+| `cancel_ride` | ride id |
+| `question` | what is asked (answered from the database, nothing saved) |
+| `none` | — |
+
+Each result carries a confidence. Below a threshold (start at 0.7, tune in the pilot) the bot stays silent. When a message names no ride and the channel has several open, the prompt asks which one with a button per ride. Times are resolved against Europe/Berlin and the message date in code, not by the model.
+
+**No chat history is kept.** The bot doesn't store messages, not even for a few minutes, so context comes only from the replied-to message and the channel's structured state. If the pilot shows that is too little ("let's do 10 instead" with no reply), the fallback is an encrypted buffer of the last 20 messages per channel that expires after 30 minutes. That is a decision for you, after the pilot, and would need its own line in the privacy policy.
+
+**Model and hosting.** The extractor sits behind a small interface (`extractIntent(input): Promise<Intent>`) with the provider set by environment variable, so self-hosters can point it at their own model. The candidates, checked 1 December 2026:
+
+| Option | Where it runs | Price per million tokens (in / out) | Notes |
+| --- | --- | --- | --- |
+| Mistral Small 4 or Ministral 3 8B on La Plateforme, EU endpoint | Mistral, EU (EU company) | $0.15 / $0.60 and $0.15 / $0.15, +10 % for EU regional inference ([Mistral pricing](https://docs.mistral.ai/inference/pricing)) | Simplest GDPR story: EU company, EU processing, DPA. **Recommended start.** |
+| Claude Haiku 5.5 via Amazon Bedrock or Google Vertex AI in an EU region | AWS Frankfurt or Google EU | Anthropic's list price is $0.10 / $0.50; Bedrock and Vertex set their own prices | Strong German understanding; EU processing only through a cloud provider (Anthropic's own API offers global or US routing, not EU). Check the model is offered in the EU region before choosing. |
+| Open-weight model on an EU host (IONOS AI Model Hub, Scaleway) or self-hosted | Germany or France | Per token or per GPU hour | Best for self-hosting (principle 5); more work to keep quality up |
+
+Cost is small either way. A busy channel with 150 messages a day, 25 % passing the prefilter and about 1,500 tokens per call comes to roughly €0.20 to €0.50 a month on the hosted options. A hard monthly budget per instance stops calls (commands keep working) if something loops.
+
+We pick between the first two with a test set: about 300 German and English chat lines we write ourselves (never real chats), labelled with the expected intent, run in CI against whichever provider is configured. Requirements for any provider: EU processing, a signed DPA, no training on our data, no retention beyond abuse monitoring, and no prompt or response logging on our side (we log intent, confidence and latency only). We don't route chat text through Vercel AI Gateway, to keep the processor list short.
+
+### Data model
+
+New tables, each with an owner and a line in `src/lib/retention.ts`:
+
+| Table | Holds | On leave |
+| --- | --- | --- |
+| `channels` | slug, title, kind, description, region, district or place, visibility, created by | Stays as a shared space; creator link becomes "former member" |
+| `channel_links` | channel, platform (`telegram`), chat id, topic support, read-along on or off, linked by, linked at | Stays with the channel |
+| `channel_members` | channel × member, role (member, host, moderator), settings such as "apply my RSVPs without asking" | Delete |
+| `ride_waypoints` | ride, order, label, optional public coordinates or OSM id, suggested by | Delete with the ride; suggester link removed if they leave |
+| `ride_time_options` | ride, start time, Telegram poll id; votes counted from poll answers | Delete with the ride |
+| `proposals` | channel, ride, kind, structured payload (never message text), who may confirm, Telegram message ids, expiry | Deleted on decision or after 48 hours; not exported |
+| `ride_changes` | ride, what changed, old and new value, proposed by, approved by, source (command, button, text, website, agent), time | Kept with the ride; personal links removed on leave |
+
+Changes to existing tables: `rides` gains `channel_id`, `status` (`idea`, `planned`, `cancelled`; `cancelled_at` stays), nullable `starts_at` for ideas, and `telegram_card_message_id`; `rsvps` gains `not_going` and `source`. The Telegram id stays in the existing `account` table (provider `telegram`), so leaving deletes it as today. Telegram display names and usernames are never stored; the ride card shows Fahrratte handles.
+
+### Components
+
+| Component | Where | Notes |
+| --- | --- | --- |
+| Telegram webhook | `app/api/telegram/webhook/route.ts`, Vercel fra1 | grammY in webhook mode; checks `X-Telegram-Bot-Api-Secret-Token`; drops repeated `update_id`s; answers Telegram at once and does the work in `after()` |
+| Bot setup script | `scripts/telegram-setup.ts` | Sets the webhook, `allowed_updates` (message, callback_query, message_reaction, poll_answer, my_chat_member, chat_member) and the command list in German and English |
+| Command handlers | `src/lib/bot/commands/*` | Deterministic; call the same functions as the website and MCP (`src/lib/rides.ts`, new `src/lib/channels.ts`) |
+| Ride card renderer | `src/lib/bot/card.ts` | One function from ride state to message text and buttons; tested with snapshots |
+| Proposal engine | `src/lib/proposals.ts` | Create, authorise, apply, expire; used by the bot, the website and MCP |
+| Intent pipeline | `src/lib/intent/{prefilter,extract,resolve}.ts` | Prefilter rules, provider interface, resolution of times and ride ids in code |
+| Jobs | Vercel Cron | Expire proposals, post reminders the evening before (UC7), unpin past rides |
+| Website | `/channels`, `/channels/[slug]`, ride page | Channel list and page with upcoming rides, ideas and attendance; host confirms pending proposals there too |
+| MCP | `app/api/mcp/route.ts` | `list_channels`, `channel_rides`, `propose_ride_change`, RSVP with channel context |
+
+Telegram facts this relies on: a bot sees every group message when it is an admin or when privacy mode is off (we ask for admin, which is also needed to pin and to open topics); reactions reach a bot only when it is an admin; poll answers reach the bot that sent a non-anonymous poll; a bot can message a person privately only after that person has started it; Telegram limits a bot to about 20 messages a minute per group, which the ride card's in-place edits keep us well under.
+
+### Steps
+
+Each step ships something usable; the GitHub milestone *Ride channels on Telegram* (epic #68) holds one issue per step, in this order.
+
+1. **Bot foundation (#61).** Webhook, setup script, `/start` and `/help`, account creation from Telegram with one consent tap, error logging without message text.
+2. **Channels (#62).** Tables, website pages, `/link` and `/quiet`, the in-group notice, export and delete coverage.
+3. **Rides in channels by command (#63).** Ride status and ideas, ride card, `/idea`, `/ride`, `/rides`, buttons and 👍 reactions for attendance, `/when` polls, waypoints, host-only changes and cancel, forum topics, website rides posted to their channel (UC5). Pilot in two or three Berlin channels with no language model at all.
+4. **Proposal engine (#64).** Pending proposals, who may confirm, expiry, undo, the "apply without asking" setting, host confirmation on the website, MCP tools on the same engine.
+5. **Intent detection (#65).** Prefilter, provider interface, test set, picking the provider, read-along per channel, budget cap; join, plan and attendance intents first (UC35, UC40).
+6. **Keep it current (#66).** Time, meeting point, waypoint and cancel intents (UC36), reminders the evening before and a short "who's coming" post (part of UC7).
+7. **Privacy and launch (#67).** Privacy policy section for chat bots, DPA with the model provider, DPIA note for read-along, `/privacy` and `/forgetme` in the chat, then open channels to everyone.
 
 ## Integrations: exports in, links out
 
@@ -317,6 +476,7 @@ A German .de site run for members in Germany falls fully under GDPR and German l
 - [ ] No consent banner needed if we set only strictly necessary cookies and use cookieless analytics.
 - [ ] Rights tooling: access and portability (export), erasure (leave), rectification (edit), objection (pause connector), all self-service, 30-day backup expiry stated.
 - [ ] Processor list: Vercel, DB host, email sender, Telegram and Meta for their channels, ID-check vendor. Telegram and WhatsApp are separate controllers for what happens inside their apps; say so in the policy.
+- [ ] Chat bots: privacy policy section for ride channels (what the bot reads, that it stores only confirmed rides and RSVPs, the model provider as processor), DPA with the model provider, and a short DPIA note for read-along before it is switched on outside the pilot.
 - [ ] Minors: set 16 as the minimum age (Germany's Art. 8 threshold) unless a parent consents.
 
 ## Recommended stack and next steps
@@ -342,6 +502,7 @@ Chats keep their own conversation; what a bot or agent publishes after asking la
 
 ### Roadmap
 
+0. **Now, ride channels on Telegram (milestone *Ride channels on Telegram*, epic #68):** the bot, channels, scheduling by commands and buttons, the confirmation engine, then intent detection, piloted in two or three Berlin channels. Steps are in *Ride channels: planning rides in the chat*.
 1. **Phase 1, ride board for Berlin (about 6–8 weeks for one developer, a guess):** accounts, rides with beginner flags, asking for company and repair help, GPX/FIT/Komoot-file routes, groups, link-out directory, Telegram bot, read-only MCP, consent centre, export and delete.
 2. **Phase 2, connected, extending to Brandenburg:** export-ZIP importers (Strava, Garmin, Google Takeout, Apple Health), commute buddies, step-up series, mobility guide, WhatsApp 1:1 bot and Channel, discussions bridged to Telegram, place notes, Stadtradeln helper, private verification, MCP write tools.
 3. **Phase 3, network, extending to Mecklenburg-Vorpommern:** lend and borrow, ActivityPub federation (Mobilizon, Mastodon), self-host package and instance-to-instance moves, EUDI wallet, research pool; live fitness-platform sync only if members ask.
