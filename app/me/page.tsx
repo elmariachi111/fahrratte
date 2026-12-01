@@ -10,7 +10,7 @@ import { cookies } from "next/headers";
 import { setHandle } from "@/lib/handles";
 import { getProfile, profileFromForm, saveProfile } from "@/lib/profiles";
 import { isPlaceholderEmail, TELEGRAM_PROVIDER_ID } from "@/lib/telegram-login";
-import { listMyRides, listMyRoutes } from "@/lib/rides";
+import { listMyRides, listMyRoutes, setRoutePublic } from "@/lib/rides";
 import { REGION_CENTRES } from "@/lib/vocab";
 import { AddPasskey } from "../components/add-passkey";
 import { RideMap } from "../components/map";
@@ -40,6 +40,13 @@ async function saveMyProfile(formData: FormData) {
   const user = await requireUser();
   await saveProfile(user.id, profileFromForm(formData));
   redirect("/me?saved=profile#profile");
+}
+
+async function toggleRoute(formData: FormData) {
+  "use server";
+  const user = await requireUser();
+  await setRoutePublic(user.id, String(formData.get("id")), formData.get("public") === "1");
+  revalidatePath("/me");
 }
 
 async function removePasskey(formData: FormData) {
@@ -253,11 +260,12 @@ export default async function Me({ searchParams }: { searchParams: Promise<{ err
         </ul>
       </section>
 
-      <section className="card">
+      <section className="card" id="routes">
         <h2>Your routes</h2>
         <p className="muted">
-          Only you see these. A route becomes visible to others when you attach it to a public ride. Removing an
-          import deletes every route that came with it.
+          Routes are private until you make them public; public routes show on the routes page, the map and for
+          agents. A route you attach to a ride is shown to everyone who can see that ride. Removing an import deletes
+          every route that came with it.
         </p>
         {myRoutes.length > 0 && (
           <RideMap
@@ -283,7 +291,14 @@ export default async function Me({ searchParams }: { searchParams: Promise<{ err
                 const rides = myRides.filter((x) => x.routeId === r.id);
                 return (
                   <li key={r.id}>
-                    {r.name}, {r.distanceKm} km
+                    <a href={`/routes/${r.id}`}>{r.name}</a>, {r.distanceKm} km
+                    <form action={toggleRoute} style={{ display: "inline", marginLeft: 8 }}>
+                      <input type="hidden" name="id" value={r.id} />
+                      <input type="hidden" name="public" value={r.isPublic ? "0" : "1"} />
+                      <button className={r.isPublic ? "" : "secondary"} title={r.isPublic ? "Public. Click to make private." : "Private. Click to make public."}>
+                        {r.isPublic ? "Public" : "Make public"}
+                      </button>
+                    </form>
                     {rides.length > 0 && (
                       <span className="muted">
                         {" "}· used on{" "}

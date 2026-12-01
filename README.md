@@ -20,11 +20,11 @@ The full plan lives in [docs/PLAN.md](docs/PLAN.md). Work is tracked in GitHub i
 
 - Join with a passkey, a magic link or Telegram; pick a handle on `/welcome` (UC2)
 - Riding profile on `/me`: coarse home area (a district), pace, bikes, languages, what you look for; hidden unless you opt in (UC3)
-- Browse without an account: list, map (MapLibre + OpenFreeMap) and public routes, filtered by region, date, distance, pace, surface and bike type (UC1)
+- Browse without an account: list, map (MapLibre + OpenFreeMap) and routes members marked public (`/routes/[id]`), filtered by region, date, distance, pace, surface and bike type (UC1)
 - Announce a ride with a map pin, surface, bike types, public or invite-link visibility, and a GPX route (Komoot, Strava, Garmin export) cleaned in the browser right in the form (UC4)
 - Rides for Berlin / Brandenburg / MV: list, announce, RSVP (going, maybe, leave), max riders, WhatsApp event link
 - GPX import: cleaned in the browser or with the CLI (privacy zones cut, times dropped, only allow-listed fields)
-- MCP server at `/api/mcp`: `list_rides` (with filters), `list_routes`, `get_ride`, `list_home_areas` (public); `create_ride`, `rsvp`, `import_clean_package`, `get_my_profile`, `update_my_profile`, `export_my_data` (with an agent token)
+- MCP server at `/api/mcp`: `list_rides` (with filters), `list_routes` (public routes), `get_ride`, `list_home_areas` (public); `create_ride`, `rsvp`, `import_clean_package`, `set_route_public`, `get_my_profile`, `update_my_profile`, `export_my_data` (with an agent token)
 - Export all my data, remove an import, delete my account with a receipt
 
 ## Run locally
