@@ -28,9 +28,21 @@ export default async function Home({ searchParams }: { searchParams: Promise<SP>
   const f = { ...filters, region };
   const [rides, routes] = await Promise.all([
     view === "routes" ? Promise.resolve([] as RideSummary[]) : listUpcomingRides(f),
-    view === "routes" ? listPublicRoutes({ region }) : Promise.resolve([]),
+    view === "list" ? Promise.resolve([]) : listPublicRoutes({ region }),
   ]);
   const shownRoutes = routes;
+  // On the map, a ride without a pin is placed at the start of its route.
+  const pinOf = (r: RideSummary) =>
+    r.meetingLat !== null && r.meetingLng !== null
+      ? { lat: r.meetingLat, lng: r.meetingLng, approx: false }
+      : r.routeStart
+        ? { lat: r.routeStart[1], lng: r.routeStart[0], approx: true }
+        : null;
+  const rideIds = new Set(rides.map((r) => r.id));
+  const mapLines = routes
+    .filter((r) => rideIds.has(r.rideId))
+    .map((r) => ({ id: r.routeId + r.rideId, coordinates: r.geometry.coordinates }));
+  const unmapped = rides.filter((r) => !pinOf(r));
   const chosen = (k: string) => {
     const v = sp[k];
     return (Array.isArray(v) ? v : v ? [v] : []).flatMap((x) => x.split(","));
@@ -102,20 +114,24 @@ export default async function Home({ searchParams }: { searchParams: Promise<SP>
         <>
           <RideMap
             centre={REGION_CENTRES[region]}
-            pins={rides
-              .filter((r) => r.meetingLat !== null && r.meetingLng !== null)
-              .map((r) => ({
-                id: r.id,
-                lat: r.meetingLat!,
-                lng: r.meetingLng!,
-                title: r.title,
-                subtitle: `${when(r.startsAt)} · ${r.meetingPoint}`,
-                href: `/rides/${r.id}`,
-              }))}
+            lines={mapLines}
+            pins={rides.flatMap((r) => {
+              const pin = pinOf(r);
+              return pin
+                ? [{
+                    id: r.id,
+                    lat: pin.lat,
+                    lng: pin.lng,
+                    title: r.title,
+                    subtitle: `${when(r.startsAt)} · ${r.meetingPoint}${pin.approx ? " (start of the route)" : ""}`,
+                    href: `/rides/${r.id}`,
+                  }]
+                : [];
+            })}
           />
-          {rides.some((r) => r.meetingLat === null) && (
+          {unmapped.length > 0 && (
             <p className="muted">
-              {rides.filter((r) => r.meetingLat === null).length} ride(s) have no pin yet; see the{" "}
+              {unmapped.length} ride(s) have no pin or route yet; see the{" "}
               <Link href={hrefWith(sp, { view: undefined })}>list</Link>.
             </p>
           )}

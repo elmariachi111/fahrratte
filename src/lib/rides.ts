@@ -83,6 +83,8 @@ export type RideSummary = {
   going: number;
   maxRiders: number | null;
   hasRoute: boolean;
+  /** First point of the attached route as [lng, lat], used as a map pin when the host set none. */
+  routeStart: [number, number] | null;
 };
 
 /** Filters for browsing public rides (UC1). Every field is optional. */
@@ -161,6 +163,7 @@ export async function listUpcomingRides(f: RideFilter = {}) {
       host: schema.user.name,
       going: sql<number>`(select count(*)::int from ${schema.rsvps} where ${schema.rsvps.rideId} = ${r.id} and ${schema.rsvps.status} = 'going')`,
       hasRoute: sql<boolean>`${r.routeId} is not null`,
+      routeStart: sql<[number, number] | null>`(select ${schema.routes.geometry}->'coordinates'->0 from ${schema.routes} where ${schema.routes.id} = ${r.routeId})`,
     })
     .from(r)
     .innerJoin(schema.user, eq(schema.user.id, r.hostId))
@@ -301,4 +304,45 @@ export const agentRideSchema = rideFields.omit({ startsAt: true }).extend({
 
 export function agentRideToNewRide(input: z.infer<typeof agentRideSchema>): NewRide {
   return newRideSchema.parse({ ...input, startsAt: new Date(input.startsAt) });
+}
+
+/** Rides a member hosts or has RSVP'd to, newest first. Includes unlisted and cancelled ones. */
+export async function listMyRides(userId: string) {
+  const db = getDb();
+  const r = schema.rides;
+  return db
+    .select({
+      id: r.id,
+      title: r.title,
+      startsAt: r.startsAt,
+      meetingPoint: r.meetingPoint,
+      visibility: r.visibility,
+      inviteToken: r.inviteToken,
+      cancelledAt: r.cancelledAt,
+      hostId: r.hostId,
+      routeId: r.routeId,
+      status: schema.rsvps.status,
+    })
+    .from(r)
+    .leftJoin(schema.rsvps, and(eq(schema.rsvps.rideId, r.id), eq(schema.rsvps.userId, userId)))
+    .where(or(eq(r.hostId, userId), eq(schema.rsvps.userId, userId)))
+    .orderBy(sql`${r.startsAt} desc`)
+    .limit(200);
+}
+
+/** A member's own routes with the import they came from. */
+export async function listMyRoutes(userId: string) {
+  const rows = await getDb()
+    .select({
+      id: schema.routes.id,
+      name: schema.routes.name,
+      distanceKm: schema.routes.distanceKm,
+      geometry: schema.routes.geometry,
+      importId: schema.routes.importId,
+      createdAt: schema.routes.createdAt,
+    })
+    .from(schema.routes)
+    .where(eq(schema.routes.ownerId, userId))
+    .orderBy(sql`${schema.routes.createdAt} desc`);
+  return rows as Array<Omit<(typeof rows)[number], "geometry"> & { geometry: { coordinates: [number, number][] } }>;
 }

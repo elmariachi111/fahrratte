@@ -10,10 +10,16 @@ import { cookies } from "next/headers";
 import { setHandle } from "@/lib/handles";
 import { getProfile, profileFromForm, saveProfile } from "@/lib/profiles";
 import { isPlaceholderEmail, TELEGRAM_PROVIDER_ID } from "@/lib/telegram-login";
+import { listMyRides, listMyRoutes } from "@/lib/rides";
+import { REGION_CENTRES } from "@/lib/vocab";
 import { AddPasskey } from "../components/add-passkey";
+import { RideMap } from "../components/map";
 import { ProfileForm } from "../components/profile-form";
 
 export const dynamic = "force-dynamic";
+
+const when = (d: Date) =>
+  d.toLocaleString("de-DE", { timeZone: "Europe/Berlin", dateStyle: "medium", timeStyle: "short" });
 
 async function requireUser() {
   const user = await getCurrentUser();
@@ -108,7 +114,9 @@ export default async function Me({ searchParams }: { searchParams: Promise<{ err
   const user = await requireUser();
   const { error, saved, linked } = await searchParams;
   const db = getDb();
-  const [profile, passkeys, telegram, tokens, imports] = await Promise.all([
+  const [myRides, myRoutes, profile, passkeys, telegram, tokens, imports] = await Promise.all([
+    listMyRides(user.id),
+    listMyRoutes(user.id),
     getProfile(user.id),
     db.select().from(schema.passkey).where(eq(schema.passkey.userId, user.id)),
     db
@@ -118,6 +126,9 @@ export default async function Me({ searchParams }: { searchParams: Promise<{ err
     db.select().from(schema.agentTokens).where(eq(schema.agentTokens.userId, user.id)).orderBy(desc(schema.agentTokens.createdAt)),
     db.select().from(schema.imports).where(eq(schema.imports.ownerId, user.id)).orderBy(desc(schema.imports.createdAt)),
   ]);
+  const now = Date.now() - 2 * 60 * 60 * 1000;
+  const upcoming = myRides.filter((r) => r.startsAt.getTime() >= now).reverse();
+  const past = myRides.filter((r) => r.startsAt.getTime() < now).slice(0, 20);
   const jar = await cookies();
   const fresh = jar.get("fr_new_token")?.value;
   const origin = process.env.BETTER_AUTH_URL ?? "https://fahrratte.de";
@@ -127,6 +138,34 @@ export default async function Me({ searchParams }: { searchParams: Promise<{ err
       <h1>Hi {user.name}</h1>
       {error && <p className="card">{error}</p>}
       {linked === "telegram" && <p className="card">Telegram is now linked to your account.</p>}
+
+      <section className="card" id="rides">
+        <h2>Your rides</h2>
+        {upcoming.length === 0 && past.length === 0 && (
+          <p className="muted">
+            Nothing yet. <a href="/">Find a ride</a> or <a href="/rides/new">announce one</a>.
+          </p>
+        )}
+        {[["Coming up", upcoming], ["Earlier", past]].map(([label, list]) =>
+          (list as typeof myRides).length === 0 ? null : (
+            <div key={label as string}>
+              <h3>{label as string}</h3>
+              <ul>
+                {(list as typeof myRides).map((r) => (
+                  <li key={r.id}>
+                    <a href={`/rides/${r.id}${r.hostId === user.id && r.inviteToken ? `?invite=${r.inviteToken}` : ""}`}>{r.title}</a>
+                    <span className="muted">
+                      {" "}· {when(r.startsAt)} · {r.hostId === user.id ? "you host" : r.status === "maybe" ? "maybe" : "going"}
+                      {r.visibility === "unlisted" ? " · invite only" : ""}
+                      {r.cancelledAt ? " · cancelled" : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ),
+        )}
+      </section>
 
       <section className="card">
         <h2>Your handle</h2>
@@ -215,20 +254,52 @@ export default async function Me({ searchParams }: { searchParams: Promise<{ err
       </section>
 
       <section className="card">
-        <h2>Your imports</h2>
-        <p className="muted">Removing an import deletes every route that came with it.</p>
-        {imports.length === 0 && <p>No imports yet. <a href="/import">Import a route</a>.</p>}
-        <ul>
-          {imports.map((i) => (
-            <li key={i.id}>
-              {i.source}, {i.itemCount} route(s), {i.createdAt.toISOString().slice(0, 10)} via {i.cleanerName} {i.cleanerVersion}
-              <form action={dropImport} style={{ display: "inline", marginLeft: 8 }}>
+        <h2>Your routes</h2>
+        <p className="muted">
+          Only you see these. A route becomes visible to others when you attach it to a public ride. Removing an
+          import deletes every route that came with it.
+        </p>
+        {myRoutes.length > 0 && (
+          <RideMap
+            small
+            centre={REGION_CENTRES.berlin}
+            pins={[]}
+            lines={myRoutes.map((r) => ({ id: r.id, coordinates: r.geometry.coordinates }))}
+          />
+        )}
+        {imports.length === 0 && <p>No routes yet. <a href="/import">Import a GPX file</a>.</p>}
+        {imports.map((i) => (
+          <div key={i.id}>
+            <div className="row">
+              <strong>{i.source}</strong>
+              <span className="muted">imported {i.createdAt.toISOString().slice(0, 10)}</span>
+              <form action={dropImport} style={{ display: "inline" }}>
                 <input type="hidden" name="id" value={i.id} />
-                <button className="secondary">Remove</button>
+                <button className="secondary">Remove import</button>
               </form>
-            </li>
-          ))}
-        </ul>
+            </div>
+            <ul>
+              {myRoutes.filter((r) => r.importId === i.id).map((r) => {
+                const rides = myRides.filter((x) => x.routeId === r.id);
+                return (
+                  <li key={r.id}>
+                    {r.name}, {r.distanceKm} km
+                    {rides.length > 0 && (
+                      <span className="muted">
+                        {" "}· used on{" "}
+                        {rides.map((x, n) => (
+                          <span key={x.id}>{n > 0 ? ", " : ""}<a href={`/rides/${x.id}`}>{x.title}</a></span>
+                        ))}
+                      </span>
+                    )}
+                    {" "}· <a href={`/rides/new?route=${r.id}`}>Announce a ride with it</a>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+        <p><a href="/import">Import more routes</a></p>
       </section>
 
       <section className="card">

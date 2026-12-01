@@ -13,6 +13,8 @@ export type MapPin = { id: string; lat: number; lng: number; title: string; subt
 export type MapLine = { id: string; coordinates: [number, number][]; title?: string; href?: string };
 type Centre = { lat: number; lng: number; zoom: number };
 
+let workerConfigured = false;
+
 function useMap(container: React.RefObject<HTMLDivElement | null>, centre: Centre) {
   const [map, setMap] = useState<{ ml: typeof import("maplibre-gl"); map: MlMap } | null>(null);
   useEffect(() => {
@@ -20,9 +22,15 @@ function useMap(container: React.RefObject<HTMLDivElement | null>, centre: Centr
     let instance: MlMap | undefined;
     import("maplibre-gl").then((ml) => {
       if (cancelled || !container.current) return;
+      if (!workerConfigured) {
+        // Served from /public by scripts/copy-maplibre-worker.mjs; the bundled default URL doesn't exist.
+        ml.setWorkerUrl(`/maplibre/maplibre-gl-worker.mjs?v=${ml.getVersion()}`);
+        workerConfigured = true;
+      }
       instance = new ml.Map({ container: container.current, style: STYLE, center: [centre.lng, centre.lat], zoom: centre.zoom });
       instance.addControl(new ml.NavigationControl({ showCompass: false }), "top-right");
-      instance.on("load", () => !cancelled && setMap({ ml, map: instance! }));
+      // Markers and camera moves don't need the style, so hand the map out right away.
+      setMap({ ml, map: instance });
     });
     return () => {
       cancelled = true;
@@ -32,6 +40,12 @@ function useMap(container: React.RefObject<HTMLDivElement | null>, centre: Centr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return map;
+}
+
+/** Runs `fn` once the style is ready (sources and layers need it). */
+function whenStyleReady(map: MlMap, fn: () => void) {
+  if (map.isStyleLoaded()) fn();
+  else map.once("load", fn);
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -72,13 +86,17 @@ export function RideMap({
         geometry: { type: "LineString" as const, coordinates: l.coordinates },
       })),
     };
+    let removed = false;
     if (lines.length) {
-      map.addSource(sourceId, { type: "geojson", data });
-      map.addLayer({
-        id: "route-lines",
-        type: "line",
-        source: sourceId,
-        paint: { "line-color": "#c2410c", "line-width": 4, "line-opacity": 0.8 },
+      whenStyleReady(map, () => {
+        if (removed || map.getSource(sourceId)) return;
+        map.addSource(sourceId, { type: "geojson", data });
+        map.addLayer({
+          id: "route-lines",
+          type: "line",
+          source: sourceId,
+          paint: { "line-color": "#c2410c", "line-width": 4, "line-opacity": 0.8 },
+        });
       });
     }
     const all: [number, number][] = [...pins.map((p) => [p.lng, p.lat] as [number, number]), ...lines.flatMap((l) => l.coordinates)];
@@ -89,9 +107,12 @@ export function RideMap({
       map.jumpTo({ center: all[0], zoom: 13 });
     }
     return () => {
+      removed = true;
       markers.forEach((mk) => mk.remove());
-      if (map.getLayer("route-lines")) map.removeLayer("route-lines");
-      if (map.getSource(sourceId)) map.removeSource(sourceId);
+      if (map.isStyleLoaded()) {
+        if (map.getLayer("route-lines")) map.removeLayer("route-lines");
+        if (map.getSource(sourceId)) map.removeSource(sourceId);
+      }
     };
   }, [m, pins, lines]);
 

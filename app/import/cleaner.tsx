@@ -28,7 +28,7 @@ export function Cleaner() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(pkg),
     });
-    setStatus(res.ok ? "Imported. You can now attach the route to a ride." : `Rejected (${res.status}).`);
+    setStatus(res.ok ? "Imported. Your routes are listed on your page (Me), ready to attach to a ride." : `Rejected (${res.status}).`);
     if (res.ok) setPkg(null);
   }
 
