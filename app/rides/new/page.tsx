@@ -37,6 +37,7 @@ async function create(formData: FormData) {
     visibility: opt("visibility"),
     whatsappEventUrl: opt("whatsappEventUrl"),
     routeId: opt("routeId"),
+    routeUrl: opt("routeUrl"),
   });
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -94,6 +95,14 @@ export default async function NewRide({ searchParams }: { searchParams: Promise<
             ))}
           </div>
         </fieldset>
+        <label>
+          Link to the route (optional)
+          <input name="routeUrl" type="url" placeholder="https://www.komoot.com/tour/…" />
+          <span className="muted">
+            Planned it on Komoot, Strava, Ride with GPS or elsewhere? Paste the share link. Riders open it there, no
+            copy needed here.
+          </span>
+        </label>
         <RoutePicker routes={routes} initialRouteId={routes.some((r) => r.id === route) ? route : undefined} />
         <fieldset>
           <legend>Who can see it</legend>

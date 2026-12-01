@@ -54,7 +54,7 @@ export function RoutePicker({ routes: initial, initialRouteId }: { routes: Route
 
   return (
     <fieldset className="stack">
-      <legend>Route (optional)</legend>
+      <legend>Or show the route on the map here (optional)</legend>
       <label>
         Use one of your routes
         <select name="routeId" value={routeId} onChange={(e) => setRouteId(e.target.value)}>
@@ -89,8 +89,8 @@ export function RoutePicker({ routes: initial, initialRouteId }: { routes: Route
         </label>
       </div>
       <p className="muted">
-        In Komoot or Strava, open the route and choose “Export GPX”. Times are dropped and the file is cleaned before
-        it leaves your device.
+        Only needed if you want the line on Fahrratte's map. In Komoot or Strava, choose “Export GPX”. Times are
+        dropped and the file is cleaned before it leaves your device.
       </p>
       {status && <p>{status}</p>}
     </fieldset>
