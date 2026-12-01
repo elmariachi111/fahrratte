@@ -8,7 +8,20 @@ import { z } from "zod";
 import { memberFrom, verifyAgentToken } from "@/lib/agent-auth";
 import { storeCleanPackage } from "@/lib/imports";
 import { exportMemberData } from "@/lib/my-data";
-import { agentRideSchema, agentRideToNewRide, createRide, getRide, listUpcomingRides, setRsvp } from "@/lib/rides";
+import { getProfile, profileSchema, updateProfile } from "@/lib/profiles";
+import {
+  agentRideSchema,
+  agentRideToNewRide,
+  createRide,
+  getRide,
+  listPublicRoutes,
+  listUpcomingRides,
+  setRsvp,
+} from "@/lib/rides";
+import { agentFilterSchema, agentProfilePatch } from "@/lib/agent-schemas";
+import { HOME_AREAS, REGION_KEYS } from "@/lib/vocab";
+
+const origin = () => process.env.BETTER_AUTH_URL ?? "https://fahrratte.de";
 
 const text = (value: unknown) => ({
   content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }],
@@ -21,30 +34,48 @@ const handler = createMcpHandler(
       {
         title: "List upcoming rides",
         description:
-          "Upcoming social rides in Berlin, Brandenburg or Mecklenburg-Vorpommern. Public, no token needed.",
-        inputSchema: z.object({
-          region: z.enum(["berlin", "brandenburg", "mv"]).optional(),
-          beginnerFriendlyOnly: z.boolean().optional(),
-        }),
+          "Upcoming public rides in Berlin, Brandenburg or Mecklenburg-Vorpommern, filtered by place, date, distance, pace, surface and bike type. Public, no token needed.",
+        inputSchema: agentFilterSchema,
       },
-      async ({ region, beginnerFriendlyOnly }) => {
-        const rides = await listUpcomingRides({ region });
-        return text(beginnerFriendlyOnly ? rides.filter((r) => r.beginnerFriendly) : rides);
+      async (input) => {
+        const { from, to, ...rest } = input;
+        const rides = await listUpcomingRides({
+          ...rest,
+          from: from ? new Date(from) : undefined,
+          to: to ? new Date(to) : undefined,
+        });
+        return text(rides.map((r) => ({ ...r, url: `${origin()}/rides/${r.id}` })));
       },
+    );
+
+    server.registerTool(
+      "list_routes",
+      {
+        title: "List public routes",
+        description: "Routes that hosts attached to public rides, with their line geometry (GeoJSON). Public.",
+        inputSchema: z.object({ region: z.enum(REGION_KEYS).optional(), limit: z.number().int().positive().max(100).optional() }),
+      },
+      async ({ region, limit }) => text(await listPublicRoutes({ region, limit })),
     );
 
     server.registerTool(
       "get_ride",
       {
         title: "Get a ride",
-        description: "Details of one ride, including who is going (handles only).",
-        inputSchema: z.object({ rideId: z.string() }),
+        description:
+          "Details of one ride, including who is going (handles only). Invite-only rides need the invite code from their link.",
+        inputSchema: z.object({ rideId: z.string(), invite: z.string().optional() }),
       },
-      async ({ rideId }) => {
-        const ride = await getRide(rideId);
+      async ({ rideId, invite }, ctx) => {
+        const userId = typeof ctx.http?.authInfo?.extra?.userId === "string" ? ctx.http.authInfo.extra.userId : null;
+        const ride = await getRide(rideId, { userId, invite });
         if (!ride) return text("Ride not found.");
-        const { hostId: _h, riders, ...rest } = ride;
-        return text({ ...rest, riders: riders.map((r) => ({ handle: r.handle, status: r.status })) });
+        const { hostId, riders, inviteToken, ...rest } = ride;
+        return text({
+          ...rest,
+          inviteToken: userId === hostId ? inviteToken : undefined,
+          riders: riders.map((r) => ({ handle: r.handle, status: r.status })),
+        });
       },
     );
 
@@ -58,8 +89,9 @@ const handler = createMcpHandler(
       },
       async (input, ctx) => {
         const userId = memberFrom(ctx.http?.authInfo, "rides:write");
-        const id = await createRide(userId, agentRideToNewRide(input));
-        return text({ rideId: id, url: `/rides/${id}` });
+        const { id, inviteToken } = await createRide(userId, agentRideToNewRide(input));
+        const url = `${origin()}/rides/${id}${inviteToken ? `?invite=${inviteToken}` : ""}`;
+        return text({ rideId: id, url, inviteOnly: !!inviteToken });
       },
     );
 
@@ -68,11 +100,15 @@ const handler = createMcpHandler(
       {
         title: "RSVP to a ride",
         description: "Join (going/maybe) or leave (none) a ride as the token's member.",
-        inputSchema: z.object({ rideId: z.string(), status: z.enum(["going", "maybe", "none"]) }),
+        inputSchema: z.object({
+          rideId: z.string(),
+          status: z.enum(["going", "maybe", "none"]),
+          invite: z.string().optional().describe("invite code, for invite-only rides"),
+        }),
       },
-      async ({ rideId, status }, ctx) => {
+      async ({ rideId, status, invite }, ctx) => {
         const userId = memberFrom(ctx.http?.authInfo, "rides:write");
-        await setRsvp(rideId, userId, status);
+        await setRsvp(rideId, userId, status, invite);
         return text(`RSVP set to ${status}.`);
       },
     );
@@ -92,6 +128,46 @@ const handler = createMcpHandler(
     );
 
     server.registerTool(
+      "list_home_areas",
+      {
+        title: "List home areas",
+        description: "The districts a member can give as home area, per region. Public.",
+        inputSchema: z.object({}),
+      },
+      async () => text(HOME_AREAS),
+    );
+
+    server.registerTool(
+      "get_my_profile",
+      {
+        title: "Get my riding profile",
+        description: "The token's member's riding profile: home area, pace, bikes, languages, what they look for.",
+        inputSchema: z.object({}),
+      },
+      async (_args, ctx) => {
+        const userId = memberFrom(ctx.http?.authInfo, "me:read");
+        return text(await getProfile(userId));
+      },
+    );
+
+    server.registerTool(
+      "update_my_profile",
+      {
+        title: "Update my riding profile",
+        description:
+          "Change parts of the token's member's riding profile; fields left out stay as they are. Home area is a district, never an address. Ask the member before making the profile visible.",
+        inputSchema: agentProfilePatch,
+      },
+      async (patch, ctx) => {
+        const userId = memberFrom(ctx.http?.authInfo, "me:write");
+        const clean = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+        const result = profileSchema.safeParse({ ...(await getProfile(userId)), ...clean });
+        if (!result.success) return text(`Not saved: ${result.error.issues.map((i) => i.message).join("; ")}`);
+        return text(await updateProfile(userId, clean));
+      },
+    );
+
+    server.registerTool(
       "export_my_data",
       {
         title: "Export my data",
@@ -104,7 +180,7 @@ const handler = createMcpHandler(
       },
     );
   },
-  { serverInfo: { name: "fahrratte", version: "0.1.0" } },
+  { serverInfo: { name: "fahrratte", version: "0.2.0" } },
 );
 
 const authed = withMcpAuth(handler, verifyAgentToken, { required: false });

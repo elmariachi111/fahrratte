@@ -18,10 +18,13 @@ The full plan lives in [docs/PLAN.md](docs/PLAN.md). Work is tracked in GitHub i
 
 ## Walking skeleton: what works
 
-- Magic-link sign-in, random handle, editable on `/me`
+- Join with a passkey, a magic link or Telegram; pick a handle on `/welcome` (UC2)
+- Riding profile on `/me`: coarse home area (a district), pace, bikes, languages, what you look for; hidden unless you opt in (UC3)
+- Browse without an account: list, map (MapLibre + OpenFreeMap) and public routes, filtered by region, date, distance, pace, surface and bike type (UC1)
+- Announce a ride with a map pin, surface, bike types, public or invite-link visibility, and a GPX route (Komoot, Strava, Garmin export) cleaned in the browser right in the form (UC4)
 - Rides for Berlin / Brandenburg / MV: list, announce, RSVP (going, maybe, leave), max riders, WhatsApp event link
 - GPX import: cleaned in the browser or with the CLI (privacy zones cut, times dropped, only allow-listed fields)
-- MCP server at `/api/mcp`: `list_rides`, `get_ride` (public); `create_ride`, `rsvp`, `import_clean_package`, `export_my_data` (with an agent token)
+- MCP server at `/api/mcp`: `list_rides` (with filters), `list_routes`, `get_ride`, `list_home_areas` (public); `create_ride`, `rsvp`, `import_clean_package`, `get_my_profile`, `update_my_profile`, `export_my_data` (with an agent token)
 - Export all my data, remove an import, delete my account with a receipt
 
 ## Run locally
@@ -49,7 +52,8 @@ Connect an agent: create a token on `/me`, then point an MCP client at `https://
 1. Import this repository at vercel.com/new. `vercel.json` pins functions to `fra1` (Frankfurt).
 2. Add Neon Postgres from the Vercel Marketplace, region Frankfurt. It sets `DATABASE_URL`.
 3. Set `BETTER_AUTH_SECRET` (`openssl rand -base64 32`), `BETTER_AUTH_URL` (the deployment URL),
-   `RESEND_API_KEY` and `EMAIL_FROM`.
+   `RESEND_API_KEY` and `EMAIL_FROM`. For Telegram login, set `TELEGRAM_BOT_TOKEN` and send `/setdomain` to
+   @BotFather with the site's domain.
 4. Deploy. The `vercel-build` script runs the database migrations before `next build`.
 
 ## Tests

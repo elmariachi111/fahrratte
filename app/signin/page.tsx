@@ -1,33 +1,29 @@
-"use client";
-import { useState } from "react";
-import { authClient } from "@/lib/auth-client";
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/session";
+import { telegramBotUsername } from "@/lib/telegram-login";
+import { SignInForms } from "./forms";
 
-export default function SignIn() {
-  const [email, setEmail] = useState("");
-  const [state, setState] = useState<"idle" | "sent" | "error">("idle");
+export const dynamic = "force-dynamic";
+
+const ERRORS: Record<string, string> = {
+  telegram_expired: "That Telegram login was too old. Please try again.",
+  telegram_bad_signature: "We couldn't verify that Telegram login. Please try again.",
+  telegram_linked_elsewhere: "That Telegram account already belongs to another Fahrratte member.",
+  telegram_not_configured: "Telegram login isn't set up yet. Use your email for now.",
+};
+
+export default async function SignIn({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  if (await getCurrentUser()) redirect("/me");
+  const { error } = await searchParams;
   return (
     <>
-      <h1>Sign in</h1>
+      <h1>Join or sign in</h1>
       <p className="muted">
-        We send you a link. No password, no real name: you pick a handle after signing in. Your email is
-        only used for sign-in links.
+        No password, no real name. You get a random handle and can change it right away. We only use your email
+        for sign-in links; with Telegram we keep nothing but your Telegram account number.
       </p>
-      <form
-        className="stack"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const { error } = await authClient.signIn.magicLink({ email, callbackURL: "/me" });
-          setState(error ? "error" : "sent");
-        }}
-      >
-        <label>
-          Email
-          <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-        </label>
-        <button type="submit">Send me a link</button>
-      </form>
-      {state === "sent" && <p>Check your inbox.</p>}
-      {state === "error" && <p>That didn't work. Try again in a minute.</p>}
+      {error && <p className="card">{ERRORS[error] ?? "That didn't work. Please try again."}</p>}
+      <SignInForms telegramBot={await telegramBotUsername()} />
     </>
   );
 }

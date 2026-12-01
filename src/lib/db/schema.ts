@@ -7,6 +7,7 @@
  */
 import {
   boolean,
+  index,
   integer,
   jsonb,
   pgEnum,
@@ -72,6 +73,27 @@ export const verification = pgTable("verification", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
+/** WebAuthn passkeys (Better Auth passkey plugin). Field names follow the plugin. */
+export const passkey = pgTable(
+  "passkey",
+  {
+  id: text("id").primaryKey(),
+  name: text("name"),
+  publicKey: text("public_key").notNull(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  credentialID: text("credential_id").notNull(),
+  counter: integer("counter").notNull(),
+  deviceType: text("device_type").notNull(),
+  backedUp: boolean("backed_up").notNull(),
+  transports: text("transports"),
+  createdAt: timestamp("created_at"),
+  aaguid: text("aaguid"),
+  },
+  (t) => [index("passkey_user_id_idx").on(t.userId), index("passkey_credential_id_idx").on(t.credentialID)],
+);
+
 // ---------------------------------------------------------------------------
 // Fahrratte tables
 // ---------------------------------------------------------------------------
@@ -79,6 +101,27 @@ export const verification = pgTable("verification", {
 export const regionEnum = pgEnum("region", ["berlin", "brandenburg", "mv"]);
 export const paceEnum = pgEnum("pace", ["relaxed", "steady", "brisk"]);
 export const rsvpStatusEnum = pgEnum("rsvp_status", ["going", "maybe"]);
+export const surfaceEnum = pgEnum("surface", ["paved", "mixed", "gravel", "trail"]);
+/** "unlisted" rides are reachable only through their invite link. "group" arrives with groups (UC14). */
+export const visibilityEnum = pgEnum("ride_visibility", ["public", "unlisted"]);
+
+/**
+ * Riding profile (UC3). Home area is a district from a fixed list, never an
+ * address or a coordinate. Hidden from others unless the member opts in.
+ */
+export const profiles = pgTable("profiles", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  homeRegion: regionEnum("home_region"),
+  homeArea: text("home_area"),
+  pace: paceEnum("pace"),
+  bikeTypes: text("bike_types").array().notNull().default([]),
+  languages: text("languages").array().notNull().default([]),
+  lookingFor: text("looking_for").array().notNull().default([]),
+  visibleToMembers: boolean("visible_to_members").notNull().default(false),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
 
 /** Consent ledger: one row per purpose granted, revocation is a timestamp. */
 export const consents = pgTable("consents", {
@@ -129,7 +172,16 @@ export const rides = pgTable("rides", {
   region: regionEnum("region").notNull().default("berlin"),
   startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
   meetingPoint: text("meeting_point").notNull(),
+  /** Optional pin for the map. A public meeting spot, picked by the host. */
+  meetingLat: real("meeting_lat"),
+  meetingLng: real("meeting_lng"),
   distanceKm: real("distance_km"),
+  surface: surfaceEnum("surface").notNull().default("paved"),
+  /** Bikes that suit this ride; empty means any bike. */
+  bikeTypes: text("bike_types").array().notNull().default([]),
+  visibility: visibilityEnum("visibility").notNull().default("public"),
+  /** Secret part of the invite link for unlisted rides. */
+  inviteToken: text("invite_token"),
   pace: paceEnum("pace").notNull().default("relaxed"),
   beginnerFriendly: boolean("beginner_friendly").notNull().default(true),
   noDrop: boolean("no_drop").notNull().default(true),

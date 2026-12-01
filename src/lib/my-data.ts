@@ -6,7 +6,26 @@ export async function exportMemberData(userId: string) {
   const db = getDb();
   const [profile] = await db.select().from(schema.user).where(eq(schema.user.id, userId));
   if (!profile) throw new Error("member not found");
-  const [consents, imports, routes, rides, rsvps, tokens] = await Promise.all([
+  const [riding, passkeys, linkedAccounts, consents, imports, routes, rides, rsvps, tokens] = await Promise.all([
+    db.select().from(schema.profiles).where(eq(schema.profiles.userId, userId)),
+    db
+      .select({
+        id: schema.passkey.id,
+        name: schema.passkey.name,
+        deviceType: schema.passkey.deviceType,
+        backedUp: schema.passkey.backedUp,
+        createdAt: schema.passkey.createdAt,
+      })
+      .from(schema.passkey)
+      .where(eq(schema.passkey.userId, userId)),
+    db
+      .select({
+        providerId: schema.account.providerId,
+        accountId: schema.account.accountId,
+        createdAt: schema.account.createdAt,
+      })
+      .from(schema.account)
+      .where(eq(schema.account.userId, userId)),
     db.select().from(schema.consents).where(eq(schema.consents.userId, userId)),
     db.select().from(schema.imports).where(eq(schema.imports.ownerId, userId)),
     db.select().from(schema.routes).where(eq(schema.routes.ownerId, userId)),
@@ -34,6 +53,9 @@ export async function exportMemberData(userId: string) {
       email: profile.email,
       createdAt: profile.createdAt,
     },
+    ridingProfile: riding[0] ?? null,
+    passkeys,
+    linkedAccounts,
     consents,
     imports,
     routes,
@@ -68,6 +90,8 @@ export async function deleteMember(userId: string) {
       imports: snapshot.imports.length,
       consents: snapshot.consents.length,
       agentTokens: snapshot.agentTokens.length,
+      passkeys: snapshot.passkeys.length,
+      ridingProfile: snapshot.ridingProfile ? 1 : 0,
     },
     nonce: crypto.randomUUID(),
   };
